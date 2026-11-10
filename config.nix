@@ -17,26 +17,40 @@ let
   inherit (lib.nvim.dag) entryAfter entryBefore;
 
   # Make a #hex color whiter by blending each channel toward white.
-  paleHex = strength: hex:
+  paleHex =
+    strength: hex:
     let
-      hexToInt = hex:
+      hexToInt =
+        hex:
         let
-          digitValue = d:
+          digitValue =
+            d:
             let
               ord = lib.strings.charToInt d;
             in
-            if ord >= 48 && ord <= 57 then ord - 48
-            else if ord >= 65 && ord <= 70 then ord - 55
-            else if ord >= 97 && ord <= 102 then ord - 87
-            else throw "invalid hex digit '${d}'";
-        in builtins.foldl' (acc: d: acc * 16 + digitValue d) 0 (lib.stringToCharacters hex);
-      chanToHex = v:
+            if ord >= 48 && ord <= 57 then
+              ord - 48
+            else if ord >= 65 && ord <= 70 then
+              ord - 55
+            else if ord >= 97 && ord <= 102 then
+              ord - 87
+            else
+              throw "invalid hex digit '${d}'";
+        in
+        builtins.foldl' (acc: d: acc * 16 + digitValue d) 0 (lib.stringToCharacters hex);
+      chanToHex =
+        v:
         let
           new = builtins.floor (hexToInt v * (1.0 - strength) + 255.0 * strength + 0.5);
           v_ = lib.toHexString new;
-        in if lib.strings.stringLength v_ == 1 then "0${v_}" else v_;
-    in withHash
-      (chanToHex (lib.substring 0 2 hex) + chanToHex (lib.substring 2 2 hex) + chanToHex (lib.substring 4 2 hex));
+        in
+        if lib.strings.stringLength v_ == 1 then "0${v_}" else v_;
+    in
+    withHash (
+      chanToHex (lib.substring 0 2 hex)
+      + chanToHex (lib.substring 2 2 hex)
+      + chanToHex (lib.substring 4 2 hex)
+    );
 in
 {
   config.vim = {
@@ -60,6 +74,10 @@ in
       number = true;
       shiftwidth = 2;
       tabstop = 2;
+
+      foldmethod = "indent";
+      foldlevel = 99;
+      foldlevelstart = 99;
     };
 
     diagnostics.config = {
@@ -132,7 +150,7 @@ in
       odin.enable = true;
       php = {
         enable = true;
-        lsp.servers = ["intelephense"];
+        lsp.servers = [ "intelephense" ];
       };
       qml.enable = true;
       rust.enable = true;
@@ -249,6 +267,18 @@ in
             "typescript"
             "javascriptreact"
             "typescriptreact"
+          ];
+        };
+        # qmlls only emits import completions (e.g. `Quickshell.Wayland`) when
+        # it knows a workspace root on startup. The default marker is only
+        # ".git", so in quickshell projects that aren't git repos the client
+        # attaches with no root at all and import completions come back empty.
+        # Quickshell itself drops a .qmlls.ini (or a symlink to its vfs one) in
+        # every project root, so it is the natural marker here.
+        qmlls = {
+          root_markers = lib.mkForce [
+            ".qmlls.ini"
+            ".git"
           ];
         };
         intelephense = {
@@ -450,7 +480,7 @@ in
     telescope = {
       enable = true;
       setupOpts.defaults = {
-        path_display = ["smart"];
+        path_display = [ "smart" ];
         # Telescope opens its prompt in insert mode but binds <C-j> to a no-op
         # (so you can't insert newlines) and <C-k> to preview-scroll-right, so
         # navigating results required <Esc> first. Map the familiar pair to
@@ -473,7 +503,7 @@ in
       extensions = [
         {
           name = "fzf";
-          packages = [pkgs.vimPlugins.telescope-fzf-native-nvim];
+          packages = [ pkgs.vimPlugins.telescope-fzf-native-nvim ];
           setup = {
             fzf = {
               fuzzy = true;
@@ -482,7 +512,7 @@ in
         }
         {
           name = "ui-select";
-          packages = [pkgs.vimPlugins.telescope-ui-select-nvim];
+          packages = [ pkgs.vimPlugins.telescope-ui-select-nvim ];
         }
       ];
     };
@@ -742,7 +772,7 @@ in
       };
       overseer = {
         package = pkgs.vimPlugins.overseer-nvim;
-        after = ["telescope"];
+        after = [ "telescope" ];
         setup = ''
           require("overseer").setup({
             task_list = {
@@ -1314,7 +1344,7 @@ in
         end
       '';
 
-      base16-no-telescope = entryBefore ["theme"] ''
+      base16-no-telescope = entryBefore [ "theme" ] ''
         -- Opt out of base16-colorscheme's Telescope highlights so Telescope
         -- keeps its stock look. Must run before the theme setup below.
         pcall(function()
@@ -1322,7 +1352,7 @@ in
         end)
       '';
 
-      clipboard-hybrid = entryAfter ["basic"] ''
+      clipboard-hybrid = entryAfter [ "basic" ] ''
         -- Hybrid clipboard: auto-detects Linux (Wayland/X11) / WSL / tmux / SSH
         -- Priority: 1) win32yank.exe on WSL, 2) native wl-copy/xclip when available (even inside tmux, not SSH) -> yy global, 3) OSC52 fallback
         pcall(function() vim.opt.clipboard = "unnamedplus" end)
@@ -1441,7 +1471,7 @@ in
         end, { desc = "Trigger nvim-cmp completion" })
       '';
 
-      telescope-soften = entryAfter ["pluginConfigs"] ''
+      telescope-soften = entryAfter [ "pluginConfigs" ] ''
         -- Tone down Telescope's match highlighting: keep the match color so
         -- you can still see *what* matched, but drop the bold that makes
         -- results look heavy against the paled base16 theme. Re-applied on
@@ -1462,7 +1492,7 @@ in
         vim.schedule(soften_telescope_hl)
       '';
 
-      cmp-tmux-fix = entryAfter ["pluginConfigs"] ''
+      cmp-tmux-fix = entryAfter [ "pluginConfigs" ] ''
         -- Extra cmp mappings that bypass tmux C-h/j/k/l interception
         -- Provides <C-n>/<C-p>/<Tab>/<S-Tab>/<Down>/<Up> as alternatives to <C-j>/<C-k>
         -- and re-asserts <C-j>/<C-k> after is_vim fix; mappings are lazy so they work before cmp loads
