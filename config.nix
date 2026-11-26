@@ -817,8 +817,11 @@ in
         package = devenvTasks;
         setup = ''
           require("devenv-tasks").setup({
-            -- Discovery is async; allow slow cold `devenv eval`s to finish.
+            -- devenv.nix is scanned immediately; devenv verification runs in
+            -- the background and merges in its built-in tasks/processes.
+            -- Set verify_with_devenv = false to skip that entirely.
             timeout = 120000,
+            verify_with_devenv = true,
             env = { DEVENV_TUI = "false" },
             auto_open_log = true,
             task_list = {

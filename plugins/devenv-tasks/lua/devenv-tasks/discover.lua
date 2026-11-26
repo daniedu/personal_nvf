@@ -108,6 +108,75 @@ local function parse_tasks_text(stdout)
   return names
 end
 
+---Fast static discovery: read `devenv.nix` directly instead of waiting for
+---`devenv eval`. This catches the common dotted and attrset definitions:
+---  tasks."ns:name".exec = ...
+---  scripts.hello.exec = ...
+---  processes.myproc.exec = ...
+---  tasks = { "ns:name" = { exec = ... }; }
+---It's deliberately a cheap heuristic; the async devenv probes still run
+---afterwards to add built-in tasks and confirm the names.
+local function strip_comments(src)
+  local lines = {}
+  for line in (src .. "\n"):gmatch("([^\n]*)\n") do
+    table.insert(lines, (line:gsub("#.*$", "")))
+  end
+  return table.concat(lines, "\n")
+end
+
+local function scan_kind(src, kind)
+  local names, seen = {}, {}
+  local function add(name)
+    if name ~= "" and not seen[name] then
+      seen[name] = true
+      table.insert(names, name)
+    end
+  end
+
+  -- Dotted form: kind.foo.exec = ... / kind."foo:bar".exec = ...
+  for name in src:gmatch(kind .. "%s*%.%s*\"([^\"]+)\"%s*%.%s*exec%s*=") do
+    add(name)
+  end
+  for name in src:gmatch(kind .. "%s*%.%s*([%w_%-]+)%s*%.%s*exec%s*=") do
+    add(name)
+  end
+
+  -- Attrset form: kind = { ... }; scan just that body for `name = {` and
+  -- `name.exec =` definitions.
+  for body in src:gmatch(kind .. "%s*=%s*{(.-)\n%s*};") do
+    for name in body:gmatch("\"([^\"]+)\"%s*=%s*{") do
+      add(name)
+    end
+    for name in body:gmatch("([%w_%-]+)%s*=%s*{") do
+      add(name)
+    end
+    for name in body:gmatch("\"([^\"]+)\"%s*%.%s*exec%s*=") do
+      add(name)
+    end
+    for name in body:gmatch("([%w_%-]+)%s*%.%s*exec%s*=") do
+      add(name)
+    end
+  end
+
+  table.sort(names)
+  return names
+end
+
+---@return string[] tasks, string[] scripts, string[] processes
+function M.parse_file(dir)
+  dir = dir or vim.fn.getcwd()
+  local path = dir .. "/devenv.nix"
+  if vim.fn.filereadable(path) ~= 1 then
+    return {}, {}, {}
+  end
+  local ok, lines = pcall(vim.fn.readfile, path)
+  if not ok or type(lines) ~= "table" then
+    return {}, {}, {}
+  end
+  local src = strip_comments(table.concat(lines, "\n")):sub(1, 262144)
+  return scan_kind(src, "tasks"), scan_kind(src, "scripts"), scan_kind(src, "processes")
+end
+
 local function record(dbg, label, res, parse)
   local entry = { label = label, code = res and res.code or "spawn-failed", names = {} }
   if res and res.code == 0 then

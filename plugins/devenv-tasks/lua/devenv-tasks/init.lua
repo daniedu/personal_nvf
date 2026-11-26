@@ -14,6 +14,10 @@ local defaults = {
   -- Devenv eval can be slow on a cold cache; discovery is async now, so a
   -- generous timeout doesn't freeze Neovim.
   timeout = 120000,
+  -- Parse devenv.nix immediately and verify with devenv in the background.
+  -- Set to false to use only the static scan (fastest, but devenv's built-in
+  -- tasks won't be listed).
+  verify_with_devenv = true,
   env = { DEVENV_TUI = "false" },
   auto_open_log = true,
   task_list = {
@@ -115,18 +119,46 @@ local function env_dict(env)
   return dict
 end
 
-local function items_from(tasks, scripts)
-  local items = {}
-  for _, task in ipairs(tasks) do
-    local proc = task:match("^devenv:processes:(.+)$")
-    if proc then
-      table.insert(items, { kind = "process", name = proc, label = "devenv process: " .. proc })
-    else
-      table.insert(items, { kind = "task", name = task, label = "devenv task: " .. task })
+local function merge_names(a, b)
+  local seen, out = {}, {}
+  for _, name in ipairs(a) do
+    if not seen[name] then
+      seen[name] = true
+      table.insert(out, name)
     end
   end
-  for _, script in ipairs(scripts) do
-    table.insert(items, { kind = "script", name = script, label = "devenv script: " .. script })
+  for _, name in ipairs(b) do
+    if not seen[name] then
+      seen[name] = true
+      table.insert(out, name)
+    end
+  end
+  table.sort(out)
+  return out
+end
+
+local function items_from(tasks, scripts, processes)
+  local items, seen = {}, {}
+  local function add(kind, name, label)
+    local key = kind .. ":" .. name
+    if not seen[key] then
+      seen[key] = true
+      table.insert(items, { kind = kind, name = name, label = label })
+    end
+  end
+  for _, task in ipairs(tasks or {}) do
+    local proc = task:match("^devenv:processes:(.+)$")
+    if proc then
+      add("process", proc, "devenv process: " .. proc)
+    else
+      add("task", task, "devenv task: " .. task)
+    end
+  end
+  for _, script in ipairs(scripts or {}) do
+    add("script", script, "devenv script: " .. script)
+  end
+  for _, proc in ipairs(processes or {}) do
+    add("process", proc, "devenv process: " .. proc)
   end
   table.sort(items, function(a, b)
     return a.label < b.label
@@ -134,8 +166,18 @@ local function items_from(tasks, scripts)
   return items
 end
 
----Discover tasks/scripts without blocking Neovim. Overlapping requests
----share one in-flight probe; each callback gets the resulting item list.
+local function warn_if_empty(dir)
+  if #state.items == 0 then
+    notify(
+      "No devenv tasks or scripts found in " .. dir .. " (try :DevenvTasksDebug)",
+      vim.log.levels.WARN
+    )
+  end
+end
+
+---Discover tasks/scripts. The fast path reads devenv.nix directly (no
+---subprocess), so the picker/list opens immediately; devenv verification
+---runs in the background and merges in built-in tasks and processes.
 function M.refresh(callback)
   if state.discovering then
     if callback then
@@ -154,20 +196,32 @@ function M.refresh(callback)
     return
   end
 
+  -- Fast, synchronous pass over devenv.nix.
+  local file_tasks, file_scripts, file_processes = discover.parse_file(dir)
+  state.items = items_from(file_tasks, file_scripts, file_processes)
+  ui.render()
+
+  if not state.opts.verify_with_devenv then
+    warn_if_empty(dir)
+    if callback then
+      callback(state.items)
+    end
+    return
+  end
+
   state.discovering = true
   ui.render()
-  notify("Discovering devenv tasks in " .. dir .. "…")
+  notify("Found " .. #state.items .. " in devenv.nix; verifying with devenv…")
 
   discover.discover_async(dir, function(tasks, scripts)
     state.discovering = false
-    state.items = items_from(tasks, scripts)
+    state.items = items_from(
+      merge_names(tasks, file_tasks),
+      merge_names(scripts, file_scripts),
+      file_processes
+    )
     ui.render()
-    if #state.items == 0 then
-      notify(
-        "No devenv tasks or scripts found in " .. dir .. " (try :DevenvTasksDebug)",
-        vim.log.levels.WARN
-      )
-    end
+    warn_if_empty(dir)
     if callback then
       callback(state.items)
     end
