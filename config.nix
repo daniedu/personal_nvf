@@ -817,6 +817,8 @@ in
         package = devenvTasks;
         setup = ''
           require("devenv-tasks").setup({
+            -- Discovery is async; allow slow cold `devenv eval`s to finish.
+            timeout = 120000,
             env = { DEVENV_TUI = "false" },
             auto_open_log = true,
             task_list = {

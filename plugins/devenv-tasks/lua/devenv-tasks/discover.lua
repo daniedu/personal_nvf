@@ -6,6 +6,9 @@
 --   * `devenv tasks list --json`-> either a map or a list of names/tables
 --   * `devenv tasks list`       -> human readable text (old versions)
 -- Probe them in order and normalize the result to a sorted list of names.
+--
+-- Discovery is asynchronous: `devenv eval` can take a long time on a cold
+-- cache, and blocking on it would freeze Neovim when opening the task list.
 
 local M = {}
 
@@ -16,40 +19,32 @@ function M.set_timeout(ms)
   timeout_ms = ms
 end
 
----Launch a devenv command without waiting for it to finish.
-local function launch(dir, args)
+local function command(dir, args)
   local cmd = { "devenv" }
   for _, arg in ipairs(args) do
     table.insert(cmd, arg)
   end
-  local ok, handle = pcall(function()
-    return vim.system(cmd, { cwd = dir, text = true, timeout = timeout_ms })
-  end)
-  if not ok then
-    return nil
-  end
-  return handle
+  return cmd
 end
 
-local function wait(handle)
-  if handle == nil then
-    return nil
-  end
-  local ok, res = pcall(function()
-    return handle:wait()
+---Launch a devenv command without blocking Neovim.
+local function launch_async(dir, args, callback)
+  local ok, err = pcall(function()
+    return vim.system(command(dir, args), {
+      cwd = dir,
+      text = true,
+      timeout = timeout_ms,
+    }, function(res)
+      vim.schedule(function()
+        callback(res)
+      end)
+    end)
   end)
   if not ok then
-    return nil
+    vim.schedule(function()
+      callback({ code = "spawn-failed", stdout = "", stderr = tostring(err) })
+    end)
   end
-  return res
-end
-
----Run a devenv command synchronously and return the vim.system result.
----@param dir string
----@param args string[]
----@return table? result
-local function run(dir, args)
-  return wait(launch(dir, args))
 end
 
 local wrapper_keys = { tasks = true, scripts = true }
@@ -113,42 +108,65 @@ local function parse_tasks_text(stdout)
   return names
 end
 
----Discover available tasks and scripts in `dir`.
----@param dir string
----@return string[] tasks, string[] scripts, table[] debug
-function M.discover(dir)
+local function record(dbg, label, res, parse)
+  local entry = { label = label, code = res and res.code or "spawn-failed", names = {} }
+  if res and res.code == 0 then
+    entry.names = parse(res.stdout or "")
+  else
+    entry.err = res and (res.stderr or "") or ""
+  end
+  table.insert(dbg, entry)
+  return entry.names
+end
+
+---Discover tasks and scripts asynchronously.
+---Both `eval` probes run in parallel; the text fallbacks only run if the
+---first one returned no names. `callback(tasks, scripts, debug)` is invoked
+---on the main loop once every probe has finished.
+function M.discover_async(dir, callback)
   dir = dir or vim.fn.getcwd()
+  callback = callback or function() end
+
   local dbg = {}
+  local tasks, scripts = {}, {}
+  local remaining = 2
+  local finished = false
 
-  local function record(label, res, parse)
-    local entry = { label = label, code = res and res.code or "spawn-failed", names = {} }
-    if res and res.code == 0 then
-      entry.names = parse(res.stdout or "")
-    else
-      entry.err = res and (res.stderr or "") or ""
+  local function finish()
+    if finished or remaining > 0 then
+      return
     end
-    table.insert(dbg, entry)
-    return entry.names
+    finished = true
+    callback(tasks, scripts, dbg)
   end
 
-  local function probe(label, args, parse)
-    return record(label, run(dir, args), parse)
-  end
+  launch_async(dir, { "eval", "tasks" }, function(res)
+    tasks = record(dbg, "eval tasks", res, json_names)
+    if #tasks == 0 then
+      launch_async(dir, { "tasks", "list", "--json" }, function(json_res)
+        tasks = record(dbg, "tasks list --json", json_res, json_names)
+        if #tasks == 0 then
+          launch_async(dir, { "tasks", "list" }, function(text_res)
+            tasks = record(dbg, "tasks list", text_res, parse_tasks_text)
+            remaining = remaining - 1
+            finish()
+          end)
+        else
+          remaining = remaining - 1
+          finish()
+        end
+      end)
+    else
+      remaining = remaining - 1
+      finish()
+    end
+  end)
 
-  -- Both probes evaluate the devenv config; start them together so a cold
-  -- evaluation isn't paid twice in sequence.
-  local tasks_handle = launch(dir, { "eval", "tasks" })
-  local scripts_handle = launch(dir, { "eval", "scripts" })
-
-  local tasks = record("eval tasks", wait(tasks_handle), json_names)
-  if #tasks == 0 then
-    tasks = probe("tasks list --json", { "tasks", "list", "--json" }, json_names)
-  end
-  if #tasks == 0 then
-    tasks = probe("tasks list", { "tasks", "list" }, parse_tasks_text)
-  end
-  local scripts = record("eval scripts", wait(scripts_handle), json_names)
-  return tasks, scripts, dbg
+  launch_async(dir, { "eval", "scripts" }, function(res)
+    scripts = record(dbg, "eval scripts", res, json_names)
+    remaining = remaining - 1
+    finish()
+  end)
 end
 
 ---Whether `dir` looks like a devenv project.
@@ -158,10 +176,7 @@ function M.is_project(dir)
     or vim.fn.filereadable(dir .. "/devenv.yaml") ~= 0
 end
 
----Human readable diagnostics for `:DevenvTasksDebug`.
-function M.debug(dir)
-  dir = dir or vim.fn.getcwd()
-  local tasks, scripts, dbg = M.discover(dir)
+function M.format_debug(dir, tasks, scripts, dbg)
   local exe = vim.fn.exepath("devenv")
   local lines = {
     "dir: " .. dir,
@@ -182,5 +197,12 @@ function M.debug(dir)
   return lines
 end
 
-M.run = run
+---Asynchronous version of the debug command.
+function M.debug(dir, callback)
+  dir = dir or vim.fn.getcwd()
+  M.discover_async(dir, function(tasks, scripts, dbg)
+    callback(M.format_debug(dir, tasks, scripts, dbg))
+  end)
+end
+
 return M

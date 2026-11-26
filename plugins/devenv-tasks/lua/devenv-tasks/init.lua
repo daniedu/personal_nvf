@@ -11,7 +11,9 @@ local ui = require("devenv-tasks.ui")
 local M = {}
 
 local defaults = {
-  timeout = 30000,
+  -- Devenv eval can be slow on a cold cache; discovery is async now, so a
+  -- generous timeout doesn't freeze Neovim.
+  timeout = 120000,
   env = { DEVENV_TUI = "false" },
   auto_open_log = true,
   task_list = {
@@ -26,6 +28,8 @@ local state = {
   items = {},
   next_id = 1,
   commands_ready = false,
+  discovering = false,
+  pending_refresh = {},
 }
 
 local function notify(msg, level)
@@ -111,32 +115,68 @@ local function env_dict(env)
   return dict
 end
 
----Discover tasks/scripts and refresh the item list (and open window).
-function M.refresh()
+local function items_from(tasks, scripts)
+  local items = {}
+  for _, task in ipairs(tasks) do
+    local proc = task:match("^devenv:processes:(.+)$")
+    if proc then
+      table.insert(items, { kind = "process", name = proc, label = "devenv process: " .. proc })
+    else
+      table.insert(items, { kind = "task", name = task, label = "devenv task: " .. task })
+    end
+  end
+  for _, script in ipairs(scripts) do
+    table.insert(items, { kind = "script", name = script, label = "devenv script: " .. script })
+  end
+  table.sort(items, function(a, b)
+    return a.label < b.label
+  end)
+  return items
+end
+
+---Discover tasks/scripts without blocking Neovim. Overlapping requests
+---share one in-flight probe; each callback gets the resulting item list.
+function M.refresh(callback)
+  if state.discovering then
+    if callback then
+      table.insert(state.pending_refresh, callback)
+    end
+    return
+  end
+
   local dir = cwd()
   if not discover.is_project(dir) then
     state.items = {}
-  else
-    local tasks, scripts = discover.discover(dir)
-    local items = {}
-    for _, task in ipairs(tasks) do
-      local proc = task:match("^devenv:processes:(.+)$")
-      if proc then
-        table.insert(items, { kind = "process", name = proc, label = "devenv process: " .. proc })
-      else
-        table.insert(items, { kind = "task", name = task, label = "devenv task: " .. task })
-      end
+    ui.render()
+    if callback then
+      callback(state.items)
     end
-    for _, script in ipairs(scripts) do
-      table.insert(items, { kind = "script", name = script, label = "devenv script: " .. script })
-    end
-    table.sort(items, function(a, b)
-      return a.label < b.label
-    end)
-    state.items = items
+    return
   end
+
+  state.discovering = true
   ui.render()
-  return state.items
+  notify("Discovering devenv tasks in " .. dir .. "…")
+
+  discover.discover_async(dir, function(tasks, scripts)
+    state.discovering = false
+    state.items = items_from(tasks, scripts)
+    ui.render()
+    if #state.items == 0 then
+      notify(
+        "No devenv tasks or scripts found in " .. dir .. " (try :DevenvTasksDebug)",
+        vim.log.levels.WARN
+      )
+    end
+    if callback then
+      callback(state.items)
+    end
+    local pending = state.pending_refresh
+    state.pending_refresh = {}
+    for _, fn in ipairs(pending) do
+      fn(state.items)
+    end
+  end)
 end
 
 ---Start a devenv task/script/process in the background.
@@ -296,8 +336,9 @@ function M.clear()
 end
 
 function M.open()
-  M.refresh()
+  -- Open immediately; discovery fills the list in when it finishes.
   ui.open()
+  M.refresh()
 end
 
 function M.toggle()
@@ -310,15 +351,16 @@ end
 
 ---Quick picker: choose a task/script/process to run.
 function M.run_picker()
-  M.refresh()
-  if #state.items == 0 then
-    notify("No devenv tasks or scripts found in " .. cwd(), vim.log.levels.WARN)
-    return
-  end
-  ui.pick(state.items, "Devenv tasks/scripts> ", function(item)
-    if item then
-      M.run(item)
+  -- Never block on `devenv eval`: show the picker as soon as discovery ends.
+  M.refresh(function(items)
+    if #items == 0 then
+      return
     end
+    ui.pick(items, "Devenv tasks/scripts> ", function(item)
+      if item then
+        M.run(item)
+      end
+    end)
   end)
 end
 
@@ -382,8 +424,10 @@ function M.log()
 end
 
 function M.debug()
-  local lines = discover.debug(cwd())
-  notify(table.concat(lines, "\n"), vim.log.levels.INFO)
+  notify("Probing devenv in " .. cwd() .. "…")
+  discover.debug(cwd(), function(lines)
+    notify(table.concat(lines, "\n"), vim.log.levels.INFO)
+  end)
 end
 
 local function define_commands()
@@ -410,8 +454,9 @@ local function define_commands()
     M.log()
   end, { desc = "Open the latest devenv process log" })
   vim.api.nvim_create_user_command("DevenvTasksRefresh", function()
-    M.refresh()
-    notify("Refreshed devenv tasks in " .. cwd())
+    M.refresh(function()
+      notify("Refreshed devenv tasks in " .. cwd())
+    end)
   end, { desc = "Refresh devenv task/script discovery" })
   vim.api.nvim_create_user_command("DevenvTasksDebug", function()
     M.debug()
@@ -430,6 +475,9 @@ function M.setup(opts)
     end,
     get_items = function()
       return state.items
+    end,
+    is_discovering = function()
+      return state.discovering
     end,
     actions = {
       run = M.run,

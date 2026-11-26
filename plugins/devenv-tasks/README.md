@@ -36,7 +36,7 @@ The plugin installs defaults on load; call `setup` to override them:
 
 ```lua
 require("devenv-tasks").setup({
-  timeout = 30000, -- per-probe timeout for `devenv eval` (milliseconds)
+  timeout = 120000, -- per-probe timeout for `devenv eval` (milliseconds)
   env = { DEVENV_TUI = "false" },
   auto_open_log = true,
   task_list = {
@@ -66,4 +66,6 @@ In this flake the call lives in `config.nix` under `extraPlugins`.
   buffers — so no terminal-mode key handling is needed.
 - Discovery is only active in directories containing `devenv.nix` or
   `devenv.yaml`, and tries `devenv eval`, `tasks list --json`, then the
-  human-readable `tasks list` as a fallback for older versions.
+  human-readable `tasks list` as a fallback for older versions. The probes
+  are asynchronous and the two `eval` calls run in parallel, so opening the
+  picker or task list never blocks Neovim even when devenv evaluation is slow.

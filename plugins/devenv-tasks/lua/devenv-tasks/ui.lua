@@ -190,7 +190,11 @@ function M.render()
   add(" Available:", "DevenvTasksSection", 0, -1)
   local items = ctx.get_items()
   if #items == 0 then
-    add("  (no devenv project here)", "DevenvTasksHint", 0, -1)
+    if ctx.is_discovering and ctx.is_discovering() then
+      add("  (discovering devenv tasks…)", "DevenvTasksHint", 0, -1)
+    else
+      add("  (no devenv project here)", "DevenvTasksHint", 0, -1)
+    end
   end
   for _, item in ipairs(items) do
     add("  ▸ " .. item.label, "DevenvTasksItem", 0, -1, item)
@@ -211,6 +215,11 @@ end
 ---Pick one item through vim.ui.select (Telescope when the ui-select
 ---extension is installed).
 function M.pick(items, prompt, callback)
+  -- Telescope is lazily loaded in this config; forcing it here guarantees
+  -- vim.ui.select renders as a Telescope picker instead of the built-in list.
+  pcall(function()
+    require("lz.n").trigger_load("telescope")
+  end)
   pcall(require("telescope").load_extension, "ui-select")
   vim.ui.select(items, {
     prompt = prompt,
