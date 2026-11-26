@@ -119,12 +119,25 @@
         };
       };
 
+      # Local plugin: devenv task/script runner. Built from this repo so the
+      # task UI can live in real Lua files instead of a giant Nix string.
+      devenvTasks = pkgs.vimUtils.buildVimPlugin {
+        pname = "devenv-tasks-nvim";
+        version = "0.1.0";
+        src = ./plugins/devenv-tasks;
+      };
+
+      orgShortcuts = pkgs.vimUtils.buildVimPlugin {
+        pname = "org-shortcuts-nvim";
+        version = "0.1.0";
+        src = ./plugins/org-shortcuts;
+      };
+
       neovimConfigured = (nvf.lib.neovimConfiguration {
         inherit pkgs;
-        # Hand the PICO-8 tooling to config.nix, so it can wire up the
-        # treesitter grammar and the language server.
+        # Hand the PICO-8 tooling and local plugins to config.nix.
         extraSpecialArgs = {
-          inherit tree-sitter-pico8 pico8-ls;
+          inherit tree-sitter-pico8 pico8-ls devenvTasks orgShortcuts;
         };
         modules = [
           ./config.nix

@@ -3,6 +3,8 @@
   lib,
   tree-sitter-pico8,
   pico8-ls,
+  devenvTasks,
+  orgShortcuts,
   ...
 }:
 let
@@ -517,6 +519,40 @@ in
       ];
     };
 
+    # Org mode: one global agenda/inbox plus a notes file per project.
+    notes.orgmode = {
+      enable = true;
+      setupOpts = {
+        org_agenda_files = [ "~/Documents/org/**/*.org" ];
+        org_default_notes_file = "~/Documents/org/inbox.org";
+        # Shortcuts: g/G = global inbox, p/P = current project's NOTES.org.
+        # Uppercase variants prompt for a date and set SCHEDULED, so they
+        # show up on the agenda calendar.
+        org_capture_templates = {
+          g = {
+            description = "Global note";
+            template = "* TODO %?\n  %u\n  %a";
+            target = "~/Documents/org/inbox.org";
+          };
+          G = {
+            description = "Global calendar note (prompt for date)";
+            template = "* TODO %?\nSCHEDULED: %^t\n  %u\n  %a";
+            target = "~/Documents/org/inbox.org";
+          };
+          p = {
+            description = "Project note";
+            template = "* TODO %?\n  %u\n  %a";
+            target = "%(return require('org-shortcuts').project_file())";
+          };
+          P = {
+            description = "Project calendar note (prompt for date)";
+            template = "* TODO %?\nSCHEDULED: %^t\n  %u\n  %a";
+            target = "%(return require('org-shortcuts').project_file())";
+          };
+        };
+      };
+    };
+
     navigation.harpoon = {
       enable = true;
       # NOTE: defaults for file1/file2 (<C-j>/<C-k>) clash with nvim-cmp
@@ -550,6 +586,12 @@ in
     };
 
     binds.whichKey.enable = true;
+    # nvf's orgmode module claims <leader>o for "+Notes"; our devenv task
+    # bindings own that prefix, so move the group labels around.
+    binds.whichKey.register = {
+      "<leader>n" = "+Notes";
+      "<leader>o" = "+Tasks/devenv";
+    };
 
     keymaps = [
       {
@@ -619,74 +661,75 @@ in
       {
         key = "<leader>oo";
         mode = "n";
-        lua = true;
-        action = ''
-          function()
-            -- Telescope is lazy-loaded, but OverseerRun picks via
-            -- vim.ui.select, which only becomes a Telescope picker after
-            -- the ui-select extension loads. Force-load first so this
-            -- always opens as a Telescope picker.
-            pcall(function() require("lz.n").trigger_load("telescope") end)
-            vim.cmd("OverseerRun")
-          end
-        '';
-        desc = "Overseer: run devenv task/script (Telescope)";
+        action = "<cmd>DevenvTasksRun<CR>";
+        desc = "Devenv: run task/script (Telescope)";
       }
       {
         key = "<leader>ot";
         mode = "n";
-        action = "<cmd>OverseerToggle<CR>";
-        desc = "Overseer: toggle task list";
+        action = "<cmd>DevenvTasksToggle<CR>";
+        desc = "Devenv: toggle task list";
       }
       {
         key = "<leader>oa";
         mode = "n";
-        lua = true;
-        action = ''
-          function()
-            -- Same lazy-load reason as <leader>oo: task actions also pick
-            -- via vim.ui.select.
-            pcall(function() require("lz.n").trigger_load("telescope") end)
-            vim.cmd("OverseerTaskAction")
-          end
-        '';
-        desc = "Overseer: task actions";
+        action = "<cmd>DevenvTasksActions<CR>";
+        desc = "Devenv: task actions";
       }
       {
         key = "<leader>oc";
         mode = "n";
-        action = "<cmd>OverseerClear<CR>";
-        desc = "Overseer: clear finished tasks";
+        action = "<cmd>DevenvTasksClear<CR>";
+        desc = "Devenv: clear finished jobs";
       }
       {
         key = "<leader>ol";
         mode = "n";
-        lua = true;
-        action = ''
-          function()
-            -- Jump to the devenv process-only log (auto-opened on start);
-            -- falls back to opening it in a new tab.
-            local found = nil
-            for _, b in ipairs(vim.api.nvim_list_bufs()) do
-              if vim.api.nvim_buf_is_valid(b) and vim.bo[b].filetype == "DevenvProcessLog" then
-                found = b
-              end
-            end
-            if not found then
-              vim.notify("No devenv process log open", vim.log.levels.WARN)
-              return
-            end
-            for _, w in ipairs(vim.fn.win_findbuf(found)) do
-              if vim.api.nvim_win_is_valid(w) then
-                vim.api.nvim_set_current_win(w)
-                return
-              end
-            end
-            vim.cmd.tabnew()
-            vim.api.nvim_win_set_buf(0, found)
-          end
-        '';
-        desc = "Overseer: open devenv process log";
+        action = "<cmd>DevenvTasksLog<CR>";
+        desc = "Devenv: open process log";
+      }
+      # Notes / org: n-prefix keeps the o-prefix free for devenv tasks.
+      {
+        key = "<leader>na";
+        mode = "n";
+        action = "<cmd>OrgGlobalAgenda<CR>";
+        desc = "Notes: global agenda";
+      }
+      {
+        key = "<leader>ng";
+        mode = "n";
+        action = "<cmd>OrgGlobalNote<CR>";
+        desc = "Notes: global inbox note";
+      }
+      {
+        key = "<leader>nG";
+        mode = "n";
+        action = "<cmd>OrgGlobalCalendar<CR>";
+        desc = "Notes: global dated note (agenda)";
+      }
+      {
+        key = "<leader>np";
+        mode = "n";
+        action = "<cmd>OrgProjectNote<CR>";
+        desc = "Notes: project note";
+      }
+      {
+        key = "<leader>nP";
+        mode = "n";
+        action = "<cmd>OrgProjectCalendar<CR>";
+        desc = "Notes: project dated note (agenda)";
+      }
+      {
+        key = "<leader>ni";
+        mode = "n";
+        action = "<cmd>OrgOpenInbox<CR>";
+        desc = "Notes: open global inbox";
+      }
+      {
+        key = "<leader>nv";
+        mode = "n";
+        action = "<cmd>OrgOpenProjectNotes<CR>";
+        desc = "Notes: open project notes";
       }
       {
         key = "<leader>q";
@@ -770,505 +813,25 @@ in
       vim-visual-multi = {
         package = pkgs.vimPlugins.vim-visual-multi;
       };
-      overseer = {
-        package = pkgs.vimPlugins.overseer-nvim;
-        after = [ "telescope" ];
+      devenv-tasks = {
+        package = devenvTasks;
         setup = ''
-          require("overseer").setup({
+          require("devenv-tasks").setup({
+            env = { DEVENV_TUI = "false" },
+            auto_open_log = true,
             task_list = {
-              direction = "left";
-              max_width = { 60, 0.25 };
-              min_width = 30;
-            },
-            -- devenv-only: disable task providers for other ecosystems so
-            -- :OverseerRun only offers devenv tasks/scripts (+ our provider).
-            disable_template_modules = {
-              "overseer.template.cargo",
-              "overseer.template.composer",
-              "overseer.template.deno",
-              "overseer.template.dotnet",
-              "overseer.template.go",
-              "overseer.template.gradle",
-              "overseer.template.just",
-              "overseer.template.make",
-              "overseer.template.mix",
-              "overseer.template.npm",
-              "overseer.template.rake",
-              "overseer.template.vscode",
+              width = { 60, 0.25 },
+              min_width = 30,
             },
           })
-
-          -- Provider exposing devenv tasks (`devenv tasks run <name>`) and
-          -- devenv scripts (`devenv shell <name>`) as Overseer templates.
-          -- Only active in directories containing devenv.nix/devenv.yaml.
-          -- If nothing shows up, run :OverseerDevenvDebug in the project.
-          -- NOTE: all runtime builders pass `--no-tui` (+ DEVENV_TUI=false).
-          -- Overseer runs jobs under a pty, so without this devenv enables
-          -- its interactive tree/spinner UI: redraw escape sequences leave
-          -- blank gaps in scrollback, logs stay collapsed, and arrow keys go
-          -- to devenv instead of Vim navigation. `--show-output` on
-          -- `tasks run` additionally streams per-task logs so long builds
-          -- don't look stuck on a spinner with no output.
-          -- NOTE: do NOT add `--nix-option log-format raw` here: devenv 2.x
-          -- rejects it (`Failed to set nix option: log-format = raw`,
-          -- backend panics).
-          -- NOTE: devenv 2.x `up` does NOT stream process output to its own
-          -- stdout: it writes .devenv/run/processes/logs/<name>.{stdout,stderr}.log
-          -- and only lifecycle chatter reaches the terminal. The
-          -- devenv_process_log component below therefore tails those files
-          -- into the log tab (and filters the `up` chatter). Without the
-          -- tail, the tab would only ever show startup chatter, never game logs.
-          -- NOTE: do NOT set use_terminal = false on processes: the `up`
-          -- supervisor itself needs the pty or its status UI misbehaves.
-          -- Custom component: process-only log view. `devenv up` always
-          -- prints its load phases (evaluate/configure/enterShell) before the
-          -- process itself logs anything; this mirrors the process log files
-          -- (plus any real stdout lines) into a scratch buffer and auto-opens
-          -- it in a new tab, so the devenv UI bloat stays in the full-output
-          -- buffer.
-          -- Registered via package.preload so this single-file config can
-          -- provide an `overseer.component.*` module without extra files.
-          do
-            local uv = vim.uv or vim.loop
-
-            -- devenv 2.x draws its status UI with ANSI colors even under
-            -- --no-tui when stdout is a pty (which Overseer uses), e.g.
-            -- "<esc>[34m•<esc>[0m Configuring shell" or
-            -- "1 <esc>[34m<esc>[1mSkipped<esc>[0m, 2 <esc>[32m<esc>[1mSucceeded<esc>[0m".
-            -- Strip ANSI/CR plus leading status glyphs BEFORE matching below.
-            local function clean_line(line)
-              line = line:gsub("\27%[[%d;?]*[A-Za-z]", "")
-              line = line:gsub("\r", "")
-              line = line:gsub("^%s*[•●○◌✓✔✗✖]+%s*", "")
-              return line
-            end
-            -- EDIT THIS LIST if devenv chatter leaks into the log tab.
-            -- Anchored Lua patterns matched against each cleaned line:
-            local CHATTER_PATTERNS = {
-              "^%s*$", -- blank filler
-              "^{%s*$", -- stray braces from devenv summaries
-              "^}%s*$",
-              "^{%s*}%s*$", -- "{}" summary lines
-              "^%s*✓", -- leftover status marks (post-clean safety net)
-              "^%s*✗", -- failure markers
-              "^%s*✖",
-              "^%s*%d+ of %d+", -- "3 of 3 tasks  │  1 process"
-              "^%s*%d+ %a+ed%s*$", -- "1 Succeeded"
-              "^%s*%d+ %a+%s*,%s*%d+ %a+", -- "1 Skipped, 2 Succeeded"
-              "^%s*No command%s*", -- "No command       devenv:enterTest"
-              "^%s*Loading tasks",
-              "^%s*Evaluating",
-              "^%s*Configuring shell",
-              "^%s*Running tasks",
-              "^%s*Running processes",
-              "^%s*Succeeded",
-              "^%s*Failed",
-              "^%s*Skipped",
-              "^%s*Running%s+%S+%s*$", -- "Running           nvf:hello"
-              "^%s*%d+%.?%d*%s*m?s%s*$", -- bare timings ("16ms", "35.4s")
-              "^%s*%d+%s*m%s*%d+%s*s%s*$", -- bare timings ("15m 3s")
-              "in %d+%.?%d*%s*m?s%s*$", -- timing suffixes ("... in 39.9ms")
-            }
-            -- Plain substrings matched anywhere in the CLEANED line:
-            local CHATTER_SUBSTR = {
-              -- devenv refs ("devenv:enterShell", "devenv.config...").
-              -- Deliberately NOT bare "devenv": process lines like
-              -- "[myproc] built from devenv tasks" must survive.
-              "devenv:", "devenv.",
-              "⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏", -- spinner frames
-            }
-            local function is_chatter(raw)
-              local line = clean_line(raw)
-              for _, pat in ipairs(CHATTER_PATTERNS) do
-                if line:match(pat) then return true end
-              end
-              for _, sub in ipairs(CHATTER_SUBSTR) do
-                if line:find(sub, 1, true) then return true end
-              end
-              return false
-            end
-            package.preload["overseer.component.devenv_process_log"] = function()
-              -- Base path (without .stdout.log/.stderr.log suffix) for the
-              -- devenv process behind a "devenv process <name>" task.
-              local function task_log_base(task)
-                if task == nil then return nil end
-                local dir = nil
-                if type(task.cwd) == "string" and task.cwd ~= "" then
-                  dir = task.cwd
-                else
-                  dir = vim.fn.getcwd()
-                end
-                local pname = task.name and task.name:match("^devenv process%s+(.+)%s*$") or nil
-                if dir == nil or pname == nil then return nil end
-                return dir .. "/.devenv/run/processes/logs/" .. pname
-              end
-              local LOG_TAIL_CTX = 100 -- lines of existing log shown on first sight
-              local LOG_MAX_BUF = 5000 -- trim the scratch buffer past this size
-              local LOG_TRIM_TO = 4000 -- lines kept after a trim
-              local POLL_MS = 500
-              return {
-                desc = "Tail devenv 2.x process log files into a separate tab",
-                constructor = function()
-                  local function is_live(bufnr)
-                    return bufnr ~= nil and vim.api.nvim_buf_is_valid(bufnr)
-                  end
-                  local function append_lines(self, lines)
-                    if #lines == 0 or not is_live(self.log_bufnr) then return end
-                    local bufnr = self.log_bufnr
-                    local before = vim.api.nvim_buf_line_count(bufnr)
-                    vim.api.nvim_buf_set_lines(bufnr, -1, -1, false, lines)
-                    -- Trim runaway buffers (e.g. per-frame game logging).
-                    local n = vim.api.nvim_buf_line_count(bufnr)
-                    if n > LOG_MAX_BUF then
-                      vim.api.nvim_buf_set_lines(bufnr, 0, n - LOG_TRIM_TO, false, {})
-                    end
-                    if not self.log_opened then
-                      self.log_opened = true
-                      local curwin = vim.api.nvim_get_current_win()
-                      vim.schedule(function()
-                        if not is_live(self.log_bufnr) then return end
-                        for _, winid in ipairs(vim.fn.win_findbuf(bufnr)) do
-                          if vim.api.nvim_win_is_valid(winid) then return end
-                        end
-                        vim.cmd.tabnew()
-                        vim.api.nvim_win_set_buf(0, bufnr)
-                        if vim.api.nvim_win_is_valid(curwin) then
-                          vim.api.nvim_set_current_win(curwin)
-                        end
-                      end)
-                    else
-                      -- Follow the tail only while the viewer is at the end,
-                      -- so scrolled-up reading is never yanked away.
-                      for _, winid in ipairs(vim.fn.win_findbuf(bufnr)) do
-                        if vim.api.nvim_win_is_valid(winid) then
-                          local ok, cursor = pcall(vim.api.nvim_win_get_cursor, winid)
-                          if ok and cursor[1] >= before then
-                            local count = vim.api.nvim_buf_line_count(bufnr)
-                            pcall(vim.api.nvim_win_set_cursor, winid, { count, 0 })
-                          end
-                        end
-                      end
-                    end
-                  end
-                  -- Mirror unseen lines of one log file into the log tab.
-                  local function poll_one(self, path, is_err)
-                    if path == nil or vim.fn.filereadable(path) ~= 1 then return end
-                    local size = vim.fn.getfsize(path)
-                    if size == self.poll_sizes[path] then return end
-                    self.poll_sizes[path] = size
-                    local ok, lines = pcall(vim.fn.readfile, path)
-                    if not ok or type(lines) ~= "table" then return end
-                    local off = self.poll_off[path]
-                    local fresh
-                    if off == nil then
-                      -- First sighting: show recent context, then follow.
-                      fresh = {}
-                      local from = math.max(1, #lines - LOG_TAIL_CTX + 1)
-                      for i = from, #lines do table.insert(fresh, lines[i]) end
-                    elseif #lines < off then
-                      -- Truncated (fresh run): start over with a marker.
-                      fresh = { "--- log restarted ---" }
-                      for _, l in ipairs(lines) do table.insert(fresh, l) end
-                    else
-                      fresh = {}
-                      for i = off + 1, #lines do table.insert(fresh, lines[i]) end
-                    end
-                    self.poll_off[path] = #lines
-                    if is_err then
-                      for i, l in ipairs(fresh) do fresh[i] = "[stderr] " .. l end
-                    end
-                    append_lines(self, fresh)
-                  end
-                  local function stop_poll(self)
-                    if self.poll_timer ~= nil then
-                      pcall(function() self.poll_timer:stop() end)
-                      pcall(function() self.poll_timer:close() end)
-                      self.poll_timer = nil
-                    end
-                  end
-                  local function start_poll(self)
-                    stop_poll(self)
-                    if uv == nil then return end
-                    local ok, timer = pcall(uv.new_timer)
-                    if not ok or timer == nil then return end
-                    self.poll_timer = timer
-                    timer:start(POLL_MS, POLL_MS, vim.schedule_wrap(function()
-                      if self.log_bufnr == nil then return end
-                      if self.stdout_path ~= nil then poll_one(self, self.stdout_path, false) end
-                      if self.stderr_path ~= nil then poll_one(self, self.stderr_path, true) end
-                    end))
-                  end
-                  return {
-                    on_init = function(self, task)
-                      local bufnr = vim.api.nvim_create_buf(false, true)
-                      vim.bo[bufnr].filetype = "DevenvProcessLog"
-                      vim.bo[bufnr].bufhidden = "hide"
-                      vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {
-                        "== process log: " .. ((task and task.name) or "?") .. " ==",
-                        "",
-                      })
-                      self.log_bufnr = bufnr
-                      self.log_opened = false
-                      self.poll_off = {}
-                      self.poll_sizes = {}
-                      local base = task_log_base(task)
-                      if base ~= nil then
-                        self.stdout_path = base .. ".stdout.log"
-                        self.stderr_path = base .. ".stderr.log"
-                      else
-                        self.stdout_path = nil
-                        self.stderr_path = nil
-                      end
-                      start_poll(self)
-                    end,
-                    on_reset = function(self, task)
-                      self.log_opened = false
-                      self.poll_off = {}
-                      self.poll_sizes = {}
-                      local bufnr = self.log_bufnr
-                      if is_live(bufnr) then
-                        vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {
-                          "== process log: " .. ((task and task.name) or "?") .. " ==",
-                          "",
-                        })
-                      end
-                      start_poll(self)
-                    end,
-                    on_output_lines = function(self, task, lines)
-                      -- `up` stdout is only lifecycle chatter on devenv 2.x,
-                      -- but pass through anything real (older devenv streamed
-                      -- process output here).
-                      if not is_live(self.log_bufnr) then return end
-                      local keep = {}
-                      for _, line in ipairs(lines) do
-                        if not is_chatter(line) then table.insert(keep, line) end
-                      end
-                      append_lines(self, keep)
-                    end,
-                    on_complete = function(self, task, status)
-                      stop_poll(self)
-                      local bufnr = self.log_bufnr
-                      if is_live(bufnr) then
-                        vim.api.nvim_buf_set_lines(bufnr, -1, -1, false,
-                          { "", "[process " .. tostring(status):lower() .. "]" })
-                      end
-                    end,
-                    on_dispose = function(self)
-                      stop_poll(self)
-                      local bufnr = self.log_bufnr
-                      self.log_bufnr = nil
-                      if is_live(bufnr) then
-                        vim.api.nvim_buf_delete(bufnr, { force = true })
-                      end
-                    end,
-                  }
-                end,
-              }
-            end
-          end
-          do
-            local function run_devenv(dir, args)
-              local cmd = { "devenv" }
-              for _, a in ipairs(args) do table.insert(cmd, a) end
-              local ok, res = pcall(function()
-                return vim.system(cmd, { cwd = dir, text = true, timeout = 30000 }):wait()
-              end)
-              if not ok then return nil end
-              return res
-            end
-
-            -- Collect names from decoded JSON whatever shape it has: a map
-            -- (keys), a list (string items), or a list of {name=...} tables.
-            -- `devenv eval <attr>` wraps the result as { ["<attr>"] = ... },
-            -- so descend through a single tasks/scripts wrapper key.
-            local wrapper_keys = { tasks = true, scripts = true }
-            local function json_names(stdout)
-              local ok, data = pcall(vim.json.decode, stdout or "")
-              if not ok or type(data) ~= "table" then return {} end
-              local count = 0
-              for _ in pairs(data) do count = count + 1 end
-              if count == 1 then
-                local k, v = next(data)
-                if wrapper_keys[k] and type(v) == "table" then data = v end
-              end
-              local names = {}
-              for k, v in pairs(data) do
-                if type(k) == "string" and k ~= "" then
-                  table.insert(names, k)
-                elseif type(v) == "string" and v ~= "" then
-                  table.insert(names, v)
-                elseif type(v) == "table" and type(v.name) == "string" and v.name ~= "" then
-                  table.insert(names, v.name)
-                end
-              end
-              table.sort(names)
-              return names
-            end
-
-            local skip_lines = {
-              available = true, tasks = true, task = true, list = true,
-              no = true, error = true, warning = true, failed = true,
-            }
-
-            -- Fallback for old devenv versions: parse the human-readable
-            -- `devenv tasks list` output conservatively.
-            local function parse_tasks_text(stdout)
-              local names = {}
-              for line in string.gmatch(stdout or "", "[^\n]+") do
-                local trimmed = line:match("^%s*(.-)%s*$")
-                if trimmed ~= "" then
-                  local tok = trimmed:match("^([%w_][%w%-%._:]*)")
-                  local first = tok and tok:lower()
-                  if tok and not skip_lines[first]
-                    and (tok:find(":", 1, true) or trimmed == tok)
-                  then
-                    table.insert(names, tok)
-                  end
-                end
-              end
-              table.sort(names)
-              return names
-            end
-
-            -- Run every discovery probe, remember per-probe diagnostics.
-            -- Returns tasks, scripts, dbg.
-            local function discover(dir)
-              local dbg = {}
-              local function probe(label, args, parse)
-                local res = run_devenv(dir, args)
-                local entry = { label = label, code = res and res.code or "spawn-failed", names = {} }
-                if res and res.code == 0 then
-                  entry.names = parse(res.stdout or "")
-                else
-                  entry.err = res and (res.stderr or "") or ""
-                end
-                table.insert(dbg, entry)
-                return entry.names
-              end
-              local tasks = probe("eval tasks", { "eval", "tasks" }, json_names)
-              if #tasks == 0 then
-                tasks = probe("tasks list --json", { "tasks", "list", "--json" }, json_names)
-              end
-              if #tasks == 0 then
-                tasks = probe("tasks list", { "tasks", "list" }, parse_tasks_text)
-              end
-              local scripts = probe("eval scripts", { "eval", "scripts" }, json_names)
-              return tasks, scripts, dbg
-            end
-
-            vim.api.nvim_create_user_command("OverseerDevenvDebug", function()
-              local dir = vim.fn.getcwd()
-              vim.notify("Probing devenv in " .. dir .. " ...", vim.log.levels.INFO)
-              local tasks, scripts, dbg = discover(dir)
-              local exe = vim.fn.exepath("devenv")
-              local lines = {
-                "dir: " .. dir,
-                "devenv: " .. (exe ~= "" and exe or "(not on PATH)"),
-                "devenv.nix readable: " .. vim.fn.filereadable(dir .. "/devenv.nix"),
-                "devenv.yaml readable: " .. vim.fn.filereadable(dir .. "/devenv.yaml"),
-                string.format("tasks (%d): %s", #tasks, table.concat(tasks, ", ")),
-                string.format("scripts (%d): %s", #scripts, table.concat(scripts, ", ")),
-              }
-              for _, e in ipairs(dbg) do
-                local err = (e.err or ""):gsub("\27%[[%d;]*m", ""):gsub("%s+", " "):sub(1, 300)
-                table.insert(lines, string.format(
-                  "[%s] exit=%s names=%d%s",
-                  e.label, tostring(e.code), #e.names,
-                  err ~= "" and (" err: " .. err) or ""
-                ))
-              end
-              vim.notify(table.concat(lines, "\n"), vim.log.levels.INFO)
-            end, { desc = "Debug devenv task/script discovery for Overseer" })
-
-            require("overseer").register_template({
-              name = "devenv",
-              priority = 100,
-              generator = function(opts)
-                local dir = (opts and opts.dir) or vim.fn.getcwd()
-                if vim.fn.filereadable(dir .. "/devenv.nix") == 0
-                  and vim.fn.filereadable(dir .. "/devenv.yaml") == 0
-                then
-                  return {}
-                end
-                local tasks, scripts = discover(dir)
-                local seen, ret = {}, {}
-                local function add(display, builder)
-                  if not seen[display] then
-                    seen[display] = true
-                    table.insert(ret, { name = display, builder = builder })
-                  end
-                end
-                for _, t in ipairs(tasks) do
-                  local name = t
-                  -- Processes are auto-exposed as tasks named
-                  -- `devenv:processes:<name>`, but `devenv tasks run` tears
-                  -- processes down as soon as the graph finishes (game killed
-                  -- before its window appears). Route them through `devenv up`
-                  -- instead, which supervises them until stopped.
-                  local proc = name:match("^devenv:processes:(.+)$")
-                  if proc then
-                    local pname = proc
-                    add("devenv process: " .. pname, function()
-                      return {
-                        cmd = { "devenv", "--no-tui", "up", pname },
-                        env = { DEVENV_TUI = "false" },
-                        cwd = dir,
-                        name = "devenv process " .. pname,
-                        components = { "devenv_process_log", "default" },
-                        -- NOTE: processes intentionally use the DEFAULT
-                        -- terminal strategy (pty): devenv 2.x `up` renders
-                        -- its status UI for a tty, and the component filters
-                        -- that chatter. The game logs themselves are tailed
-                        -- from .devenv/run/processes/logs/<name>.*.log by
-                        -- devenv_process_log, so they stream live regardless.
-                        -- Flicker stays in the full-output tab; the
-                        -- devenv_process_log tab is the clean reading view.
-                      }
-                    end)
-                  else
-                    add("devenv task: " .. name, function()
-                      return {
-                        cmd = { "devenv", "--no-tui", "tasks", "run", "--show-output", name },
-                        env = { DEVENV_TUI = "false" },
-                        cwd = dir,
-                        name = "devenv task " .. name,
-                      }
-                    end)
-                  end
-                end
-                for _, s in ipairs(scripts) do
-                  local name = s
-                  add("devenv script: " .. name, function()
-                    return {
-                      cmd = { "devenv", "--no-tui", "shell", name },
-                      env = { DEVENV_TUI = "false" },
-                      cwd = dir,
-                      name = "devenv script " .. name,
-                    }
-                  end)
-                end
-                return ret
-              end,
-            })
-          end
-
-          -- :OverseerRun picks via vim.ui.select, which the telescope
-          -- ui-select extension above renders as a Telescope picker.
-          -- Opportunistic: enable the overseer Telescope extension if the
-          -- installed overseer version ships one (harmless no-op otherwise).
-          pcall(require("telescope").load_extension, "overseer")
-
-          -- Overseer output tabs are terminal-mode buffers: keys (incl.
-          -- arrows) go to the job, not Vim. devenv --no-tui needs no
-          -- interactive Esc, so buffer-locally let <Esc> drop to Normal
-          -- mode where j/k, gg/G, /-search and scrolling work.
-          -- (<C-\><C-n> keeps working everywhere, incl. lazygit.)
-          vim.api.nvim_create_autocmd("FileType", {
-            pattern = "OverseerOutput",
-            desc = "Esc exits terminal mode in Overseer output",
-            callback = function(args)
-              vim.keymap.set("t", "<Esc>", [[<C-\><C-n>]], { buffer = args.buf, desc = "Overseer: enter Normal mode" })
-            end,
+        '';
+      };
+      org-shortcuts = {
+        package = orgShortcuts;
+        setup = ''
+          require("org-shortcuts").setup({
+            global_inbox = "~/Documents/org/inbox.org",
+            project_file = "NOTES.org",
           })
         '';
       };

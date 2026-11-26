@@ -37,3 +37,33 @@ devenv shell
 | **Which-key**   | enabled for keybind discovery                                                                                                                      |
 | **Formatting**  | per-language via conform-nvim (prettierd, clang-format, gofumpt, rustfmt, nixpkgs-fmt, stylua, php-cs-fixer, dart format, trim whitespace on save) |
 | **Extras**      | flash.nvim, clangd-extensions (AST icons), solid non-transparent background                                                                        |
+| **Devenv**      | local `devenv-tasks.nvim`: task/script picker, task list, process log tailing (replaces Overseer)                                                  |
+| **Notes**       | nvim-orgmode + local `org-shortcuts.nvim`: global agenda/inbox and per-project notes                                                                |
+
+## Shortcuts
+
+### Devenv tasks
+
+| Key | Action |
+| --- | --- |
+| `<leader>oo` | Pick and run a devenv task/script/process |
+| `<leader>ot` | Toggle the task list |
+| `<leader>oa` | Job actions (stop / output / log) |
+| `<leader>oc` | Clear finished jobs |
+| `<leader>ol` | Open the latest process log |
+
+### Notes (org mode)
+
+| Key | Action |
+| --- | --- |
+| `<leader>na` | Global agenda |
+| `<leader>ng` | Note in the global inbox (`~/Documents/org/inbox.org`) |
+| `<leader>nG` | Dated note in the global inbox (shows on the agenda) |
+| `<leader>np` | Note in the current project's `NOTES.org` |
+| `<leader>nP` | Dated note in the current project's `NOTES.org` |
+| `<leader>ni` | Open the global inbox |
+| `<leader>nv` | Open the project notes |
+
+The project root is the nearest directory with `.git`, `devenv.nix` or
+`devenv.yaml`. See `plugins/devenv-tasks/README.md` and
+`plugins/org-shortcuts/README.md` for details.
